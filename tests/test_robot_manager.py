@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from scripts.robot_manager.config import ConfigError, HardwareCheck, load_registry
+from scripts.robot_manager.cli import parse_arguments
 from scripts.robot_manager.hardware import HardwareChecker
 
 
@@ -78,7 +79,7 @@ class ManagerIntegrationTests(unittest.TestCase):
         document += textwrap.indent(textwrap.dedent(modules).strip(), "  ")
         return self.write_config(document + "\n")
 
-    def test_build_without_targets_uses_default_modules_in_yaml_order(self) -> None:
+    def test_build_without_targets_uses_seven_default_modules_in_yaml_order(self) -> None:
         result = self.run_manager("build")
         self.assertEqual(result.returncode, 0, result.stderr)
         services = [record["argv"][-1] for record in self.compose_actions()]
@@ -92,7 +93,6 @@ class ManagerIntegrationTests(unittest.TestCase):
                 "slam",
                 "open-pi-voice-ia",
                 "open_pi_robot",
-                "navigation",
             ],
         )
 
@@ -111,7 +111,7 @@ class ManagerIntegrationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         services = [record["argv"][-1] for record in self.compose_actions()]
         self.assertNotIn("open-pi-joystick", services)
-        self.assertEqual(len(services), 8)
+        self.assertEqual(len(services), 7)
 
     def test_default_command_and_command_compose_arguments(self) -> None:
         config = self.simple_config(
@@ -456,3 +456,24 @@ class ConfigurationAndHardwareTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JazzyCommandRoutingTests(unittest.TestCase):
+    def setUp(self):
+        self.registry = load_registry(PROJECT_ROOT / 'config/robot.yaml', PROJECT_ROOT)
+
+    def test_combined_navigation_selects_arbitrated_manual_input(self):
+        parsed = parse_arguments(['create', 'nav', 'teleoperation'], self.registry)
+        self.assertEqual(parsed.variants['teleoperation'], 'navigation')
+        self.assertEqual([m.name for m in parsed.modules], ['nav', 'teleoperation'])
+
+    def test_direct_manual_control_cannot_bypass_selected_nav_arbiter(self):
+        with self.assertRaisesRegex(ConfigError, 'arbitration'):
+            parse_arguments(
+                ['create', 'nav', 'teleoperation', '--variant', 'teleoperation=direct'],
+                self.registry)
+
+    def test_mapping_default_does_not_start_navigation(self):
+        parsed = parse_arguments(['create'], self.registry)
+        self.assertNotIn('nav', [m.name for m in parsed.modules])
+        self.assertEqual(self.registry.modules['teleoperation'].default_variant, 'direct')

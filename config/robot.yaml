@@ -102,10 +102,24 @@ modules:
     default_selected: false
     aliases: [joystick, open-pi-joystick]
     checks: [joystick]
+    default_variant: direct
+    variants:
+      direct:
+        environment:
+          PIROBOT_TELEOP_CONFIG: ../../config/teleoperation.yaml
+      navigation:
+        environment:
+          PIROBOT_TELEOP_CONFIG: ../../config/teleoperation_navigation.yaml
 
   nav:
+    default_selected: false
     compose: modules/Ros2_nav_module/compose.yaml
     service: navigation
     container: navigation
     aliases: [navigation]
-    checks: [stm32_serial]
+    default_variant: hardware
+    variants:
+      hardware:
+        environment:
+          PIROBOT_NAV_CONFIG: ../../config/navigation.yaml
+    checks: [stm32_serial, lidar_serial]
