@@ -49,30 +49,55 @@ class ParsedArguments:
 
 
 def usage(program: str, registry: Registry | None = None) -> None:
-    target_names = ", ".join(registry.modules) if registry else "configured targets"
-    print(f"Usage: {program} [--config PATH] [COMMAND] [TARGET ...] [VARIANT]")
-    print()
-    print("Without arguments: create missing default containers and start them.")
-    print()
-    print("Commands:")
-    print("  build, --build       Build Docker images only")
-    print("  create, -c           Build, create and start containers")
-    print("  start, -s            Start existing containers")
-    print("  stop, -t             Stop containers")
-    print("  restart, -r          Recreate containers without building")
-    print("  remove, -x           Stop and remove containers")
-    print("  status               Show container status")
-    print("  check                Check component prerequisites")
-    print("  logs                 Follow container logs")
-    print("  list                 List registry components")
-    print("  validate-config      Validate registry and enabled Compose paths")
-    print("  help, -h             Show this help message")
-    print()
-    print(f"Targets: {target_names}")
-    print("Use 'all' for the enabled default group.")
-    print("Select a declared variant with --variant module=name.")
-    if registry and registry.variant_aliases:
-        print("Variant aliases: " + ", ".join(registry.variant_aliases))
+    print(f"""Open-PiRobot | ROS 2 service manager
+
+Usage
+  {program} [--config PATH] [COMMAND] [TARGET ...] [VARIANT ...]
+
+Getting started
+  Run {program} to bring up the default services. The manager builds
+  missing containers and starts existing ones with the current configuration.
+  Omit the target or use 'all' to select the default group.
+
+Service commands
+  build          Build images. You can do this with the sensors disconnected.
+  create   -c    Build images, then create and start the selected services.
+  start    -s    Start existing containers. Use 'create' for the first run.
+  restart  -r    Recreate containers from their current images and start them.
+  stop     -t    Stop the selected containers.
+  remove   -x    Stop and remove the selected containers.
+
+Inspection
+  list             Show components, aliases and default group membership.
+  check            Check Compose configuration and hardware prerequisites.
+  status           Show the state of each selected container.
+  logs             Follow live container output. Press Ctrl+C to finish.
+  validate-config  Validate the registry and its enabled Compose paths.
+  help, -h, --help Show this guide.
+
+Configuration
+  --config PATH          Load a registry file (default: config/robot.yaml).
+  --variant MODULE=NAME  Override a module's YAML selection for this run.""")
+    if registry is None:
+        return
+    print("\nEnabled targets")
+    print("  " + ", ".join(m.name for m in registry.modules.values() if m.enabled))
+    for module in registry.modules.values():
+        if module.enabled and module.variants:
+            print(f"\n{module.name.upper()} variants")
+            for name, variant in module.variants.items():
+                flags = ", ".join(variant.aliases) or f"--variant {module.name}={name}"
+                default = " (YAML default)" if name == module.default_variant else ""
+                print(f"  {flags:<30} {name}{default}")
+    if all(name in registry.modules and registry.modules[name].enabled
+           for name in ("lidar", "robot")):
+        print("\nLiDAR examples")
+        print("  Select both targets to apply the model to the driver and its TF frame.")
+        print(f"  {program} create lidar robot          # First run with the YAML model")
+        for flag, model in (("--rplidarc1", "RPLIDAR C1"), ("--ld06", "LD06")):
+            if flag in registry.variant_aliases:
+                print(f"  {program} start lidar robot {flag:<10} # Use {model}")
+        print(f"  {program} logs lidar                  # Read driver messages")
 
 
 def _extract_bootstrap(argv: list[str]) -> tuple[Path | None, list[str]]:

@@ -93,7 +93,12 @@ class RobotManager:
 
     def _environment(self, module: Module) -> dict[str, str]:
         variant = self._variant(module)
-        return dict(variant.environment) if variant else {}
+        environment = dict(variant.environment) if variant else {}
+        if module.name == "robot" and "lidar" in self.registry.modules:
+            lidar = self._variant(self.registry.modules["lidar"])
+            if lidar and "LIDAR_MODEL" in lidar.environment:
+                environment["LIDAR_MODEL"] = lidar.environment["LIDAR_MODEL"]
+        return environment
 
     def _check_hardware(self, module: Module) -> str | None:
         check_names = list(module.checks)
@@ -169,7 +174,10 @@ class RobotManager:
             self.logger.message("ERROR", f"{module.container} does not exist. Use create first.")
             return 1
         self.logger.message("INFO", f"Starting {module.container}.")
-        if self.compose.compose(module, ["start", module.service], environment) != 0:
+        command = ["start", module.service]
+        if "LIDAR_MODEL" in environment:
+            command = ["up", "--detach", "--no-build", module.service]
+        if self.compose.compose(module, command, environment) != 0:
             return 1
         return self._verify_running(module, environment)
 

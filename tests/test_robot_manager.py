@@ -78,7 +78,7 @@ class ManagerIntegrationTests(unittest.TestCase):
         document += textwrap.indent(textwrap.dedent(modules).strip(), "  ")
         return self.write_config(document + "\n")
 
-    def test_build_without_targets_uses_seven_default_modules_in_yaml_order(self) -> None:
+    def test_build_without_targets_uses_default_modules_in_yaml_order(self) -> None:
         result = self.run_manager("build")
         self.assertEqual(result.returncode, 0, result.stderr)
         services = [record["argv"][-1] for record in self.compose_actions()]
@@ -92,6 +92,7 @@ class ManagerIntegrationTests(unittest.TestCase):
                 "slam",
                 "open-pi-voice-ia",
                 "open_pi_robot",
+                "navigation",
             ],
         )
 
@@ -110,7 +111,7 @@ class ManagerIntegrationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         services = [record["argv"][-1] for record in self.compose_actions()]
         self.assertNotIn("open-pi-joystick", services)
-        self.assertEqual(len(services), 7)
+        self.assertEqual(len(services), 8)
 
     def test_default_command_and_command_compose_arguments(self) -> None:
         config = self.simple_config(
@@ -244,7 +245,7 @@ class ManagerIntegrationTests(unittest.TestCase):
             action["environment"],
             {
                 "SLAM_PACKAGE": "slam_toolbox_bringup",
-                "SLAM_LAUNCH_FILE": "slam_toolbox_online_async.launch.py",
+                "SLAM_LAUNCH_FILE": "slam.launch.py",
                 "SLAM_CONFIG_FILE": "/ws/config/slam_toolbox_config.yaml",
             },
         )

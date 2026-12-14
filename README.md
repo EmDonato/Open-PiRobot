@@ -1,5 +1,13 @@
 /de# Open-PiRobot
 
+The default LiDAR is the RPLIDAR C1 on `/dev/ttyUSB0`. Set
+`modules.lidar.default_variant` in `config/robot.yaml` to `c1` or `ld06`.
+Build and start both affected services with
+`./Open-PiRobot.sh create lidar robot --rplidarc1`. After the first build,
+`./Open-PiRobot.sh start lidar robot --ld06` selects the LD06 driver
+and its mount transform for that invocation. Both drivers publish `/scan` in
+`laser_link`. The C1 mount is level with a yaw of 180° relative to `base_link`.
+
 Open-PiRobot is a modular ROS 2 Jazzy stack for a Raspberry Pi 5 mobile
 robot. Hardware drivers, state estimation, SLAM, voice output, and robot
 description run in separate Docker containers and communicate through Cyclone
@@ -86,7 +94,7 @@ Then choose one mapping stack:
 
 | Mapping mode | Required sensor | Host detection | Selector |
 | --- | --- | --- | --- |
-| SLAM Toolbox (2D) | LD06 LiDAR | `/dev/ttyUSB*` | `--slam_toolbox` |
+| SLAM Toolbox (2D) | RPLIDAR C1 or LD06 | `/dev/ttyUSB0` | `--slam_toolbox` |
 | RTAB-Map (RGB-D) | RealSense D435i | USB ID `8086:0b3a` | `--slam__rtab` |
 
 ### 5. Check and start a minimal mapping stack
@@ -154,7 +162,7 @@ maintaining a list of Docker port mappings.
 | Manager target | Container | Responsibility | Runtime prerequisite |
 | --- | --- | --- | --- |
 | `stm32` | `open-pi-stm32-driver` | Motor-control bridge, IMU, wheel data, joint states, and control service | `/dev/ttyACM*`; mandatory |
-| `lidar` | `open-pi-lidar-driver` | LD06 `sensor_msgs/msg/LaserScan` publisher | `/dev/ttyUSB*` |
+| `lidar` | `open-pi-lidar-driver` | C1 or LD06 `sensor_msgs/msg/LaserScan` publisher | `/dev/ttyUSB0` |
 | `realsense` | `open-pi-realsense-driver` | D435i RGB and aligned-depth publisher | USB `8086:0b3a` |
 | `fusion` | `open-pi-sensor-fusion` | EKF odometry and `odom -> base_link` TF | ROS inputs from STM32/control |
 | `slam` | `robot-slam` | SLAM Toolbox or RTAB-Map | LiDAR for Toolbox; RealSense for RTAB |
@@ -215,7 +223,7 @@ Open-PiRobot/
 │   └── robot_descriptor/           Xacro, URDF assets, and simulation config
 ├── drivers/
 │   ├── Ros2_stm32_driver/          STM32 serial bridge
-│   ├── Ros2_lidar_driver/          LD06 serial driver
+│   ├── Ros2_lidar_driver/          C1 and LD06 serial drivers
 │   └── Ros2_realsense_driver/      RealSense ROS wrapper
 ├── modules/
 │   ├── Ros2_sensor_fusion/         Differential-drive EKF
@@ -342,7 +350,7 @@ Common checks:
 
 ```bash
 ls -l /dev/ttyACM*                    # STM32
-ls -l /dev/ttyUSB*                    # LiDAR
+ls -l /dev/ttyUSB0                    # LiDAR
 lsusb | grep -i 8086:0b3a             # RealSense D435i
 docker compose version
 docker info

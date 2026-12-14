@@ -7,8 +7,8 @@ hardware_checks:
     message: No STM32 serial device found in /dev/ttyACM*.
   lidar_serial:
     type: glob
-    pattern: /dev/ttyUSB*
-    message: No LiDAR serial device found in /dev/ttyUSB*.
+    pattern: /dev/ttyUSB0
+    message: No LiDAR serial device found at /dev/ttyUSB0.
   realsense_usb:
     type: usb
     vid: "8086"
@@ -38,6 +38,14 @@ modules:
     container: open-pi-lidar-driver
     aliases: [lidar_driver, open-pi-lidar-driver]
     checks: [lidar_serial]
+    default_variant: c1
+    variants:
+      c1:
+        aliases: [--rplidarc1, --lidar-c1]
+        environment: {LIDAR_MODEL: c1}
+      ld06:
+        aliases: [--ld06, --lidar-ld06]
+        environment: {LIDAR_MODEL: ld06}
 
   realsense:
     compose: drivers/Ros2_realsense_driver/compose.yaml
@@ -70,7 +78,7 @@ modules:
         aliases: [--slam_toolbox]
         environment:
           SLAM_PACKAGE: slam_toolbox_bringup
-          SLAM_LAUNCH_FILE: slam_toolbox_online_async.launch.py
+          SLAM_LAUNCH_FILE: slam.launch.py
           SLAM_CONFIG_FILE: /ws/config/slam_toolbox_config.yaml
         checks: [lidar_serial]
 
@@ -99,5 +107,5 @@ modules:
     compose: modules/Ros2_nav_module/compose.yaml
     service: navigation
     container: navigation
-    aliases: [navigation, nav]
+    aliases: [navigation]
     checks: [stm32_serial]

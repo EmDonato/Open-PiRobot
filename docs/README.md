@@ -30,7 +30,7 @@ build; for a missing container it builds, creates, and starts it.
 The enabled default group is processed in registry order:
 
 ```text
-stm32 -> lidar -> realsense -> fusion -> slam -> voice -> robot
+stm32 -> lidar -> realsense -> fusion -> slam -> voice -> robot -> nav
 ```
 
 `all` selects exactly that same group. `teleoperation` is enabled but excluded
@@ -79,6 +79,7 @@ Examples:
 | `voice` | `tts`, `voice-ia`, `open-pi-voice-ia` | `open-pi-voice-ia` | `open-pi-voice-ia` | yes |
 | `robot` | `main`, `bringup`, `open_pi_robot`, `open-pi-robot` | `open_pi_robot` | `open-pi-robot` | yes |
 | `teleoperation` | `joystick`, `open-pi-joystick` | `open-pi-joystick` | `open-pi-joystick` | no |
+| `nav` | `navigation` | `navigation` | `navigation` | yes |
 
 `enabled: false` keeps a component visible in `list`, but excludes it from both
 default and explicit selection. Selecting it is an argument/configuration error.
@@ -91,11 +92,12 @@ Hardware is checked during default startup, `create`, `start`, `restart`, and
 | Component | Declared check |
 | --- | --- |
 | `stm32` | A path matches `/dev/ttyACM*` |
-| `lidar` | A path matches `/dev/ttyUSB*` |
+| `lidar` | A path matches `/dev/ttyUSB0` |
 | `realsense` | `lsusb` reports `8086:0b3a` |
 | `voice` | `/dev/snd` is a directory |
 | `teleoperation` | A path matches `/dev/input/js*` |
-| `slam=toolbox` | A path matches `/dev/ttyUSB*` |
+| `nav` | A path matches `/dev/ttyACM*` |
+| `slam=toolbox` | A path matches `/dev/ttyUSB0` |
 | `slam=rtab` | `lsusb` reports `8086:0b3a` |
 
 The supported generic check types are:
@@ -112,6 +114,10 @@ permissions inside the container, ROS publication, calibration, or data quality.
 
 RTAB-Map remains the default SLAM variant. The generic variant syntax and all
 legacy selectors are equivalent:
+
+The Toolbox selector uses `slam_toolbox_bringup slam.launch.py`. After updating
+module launch sources, build `slam` and recreate the Toolbox container to load
+the updated files and command.
 
 ```bash
 ./Open-PiRobot.sh create slam --variant slam=toolbox
