@@ -1,13 +1,24 @@
 # Open-PiRobot
 
-**A differential-drive robot for exploring a room, estimating motion and building maps with ROS 2 Jazzy.**
+**How does a robot know it has come back to the same doorway?**
 
-A Raspberry Pi 5 runs the ROS nodes. An STM32 connects the wheels, encoders
-and IMU to the Pi. Start with a laser scan, add odometry and mapping, then
-choose joystick control or Nav2. Each component has its own container, so
-you can change a driver without rebuilding the rest of the robot.
+I built Open-PiRobot to explore that question on a real, two-wheeled robot.
+The encoders tell me how far the wheels turned. The gyroscope tells me how
+the chassis rotated. By the time the robot makes a lap of the room, those
+measurements can disagree with where the doorway actually is. That's where
+the laser or depth camera comes in.
 
-[Quick start](#quick-start) · [Motion model](#how-two-wheels-become-a-unicycle) · [Project map](#where-to-find-things) · [Command reference](docs/README.md)
+I put an STM32 in charge of the mobile base and built the ROS 2 Jazzy stack
+around a Raspberry Pi 5. You can follow a joystick command all the way to
+the wheels, watch the position estimate change, then see how the map corrects
+it. Each part runs in its own container, so you can swap a sensor or try a
+different mapping algorithm and keep the rest of the experiment the same.
+
+**Start with what you have.** On a laptop, build the robot model. On the Pi,
+connect the base and a LiDAR to make your first map. The CAD files, sensor
+mounts and filter equations are here when you want to make the robot your own.
+
+[Quick start](#quick-start) · [Motion model](#how-two-wheels-become-a-unicycle) · [Module guides](docs/modules.md) · [Project map](#where-to-find-things) · [Command reference](docs/README.md)
 
 ```mermaid
 flowchart LR
@@ -136,7 +147,7 @@ with the map as the robot revisits familiar places.
 > [!WARNING]
 > The default SLAM backend is RTAB-Map. Its shipped `reset_mapping` mode deletes
 > `/data/rtabmap.db` on startup. To keep an existing map, set `mode` to
-> `mapping` in `modules/Ros2_slam_module/config/slam.yaml` before starting it.
+> `mapping` in `modules/Ros2_slam_module/config/slam.yaml` and recreate the service with `create` so the image includes that change.
 
 ## Where to find things
 

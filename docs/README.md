@@ -125,7 +125,7 @@ The default direct profile is for use without Nav2.
 
 RTAB-Map is the default. Its shipped `reset_mapping` mode deletes
 `/data/rtabmap.db` on startup. Set `mode` to `mapping` in
-`modules/Ros2_slam_module/config/slam.yaml` before starting it to retain data.
+`modules/Ros2_slam_module/config/slam.yaml` and rebuild the SLAM image with `create` before using existing data.
 
 The Toolbox selector uses `slam_toolbox_bringup slam.launch.py`. After updating
 module launch sources, build `slam` and recreate the Toolbox container to load
