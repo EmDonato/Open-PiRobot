@@ -30,11 +30,11 @@ build; for a missing container it builds, creates, and starts it.
 The enabled default group is processed in registry order:
 
 ```text
-stm32 -> lidar -> realsense -> fusion -> slam -> voice -> robot -> nav
+stm32 -> lidar -> realsense -> fusion -> slam -> voice -> robot
 ```
 
-`all` selects exactly that same group. `teleoperation` is enabled but excluded
-from the default group and must be named explicitly. Explicit target selection
+`all` selects exactly that same group. Select `nav` and `teleoperation` explicitly.
+The manager
 keeps the user-provided order and removes duplicates after alias resolution.
 
 ## Commands
@@ -79,7 +79,7 @@ Examples:
 | `voice` | `tts`, `voice-ia`, `open-pi-voice-ia` | `open-pi-voice-ia` | `open-pi-voice-ia` | yes |
 | `robot` | `main`, `bringup`, `open_pi_robot`, `open-pi-robot` | `open_pi_robot` | `open-pi-robot` | yes |
 | `teleoperation` | `joystick`, `open-pi-joystick` | `open-pi-joystick` | `open-pi-joystick` | no |
-| `nav` | `navigation` | `navigation` | `navigation` | yes |
+| `nav` | `navigation` | `navigation` | `navigation` | no |
 
 `enabled: false` keeps a component visible in `list`, but excludes it from both
 default and explicit selection. Selecting it is an argument/configuration error.
@@ -96,7 +96,7 @@ Hardware is checked during default startup, `create`, `start`, `restart`, and
 | `realsense` | `lsusb` reports `8086:0b3a` |
 | `voice` | `/dev/snd` is a directory |
 | `teleoperation` | A path matches `/dev/input/js*` |
-| `nav` | A path matches `/dev/ttyACM*` |
+| `nav` | Both `/dev/ttyACM*` and `/dev/ttyUSB0` |
 | `slam=toolbox` | A path matches `/dev/ttyUSB0` |
 | `slam=rtab` | `lsusb` reports `8086:0b3a` |
 
@@ -110,10 +110,22 @@ A component and its selected variant may each declare checks. Every referenced
 check must pass. These checks prove host discovery only, not sensor health,
 permissions inside the container, ROS publication, calibration, or data quality.
 
+## LiDAR and motion control
+
+Select `lidar robot` together with `--rplidarc1` (default) or `--ld06`.
+The manager passes `LIDAR_MODEL` to both services. For these two targets,
+`start` applies the current model with Compose `up --no-build`.
+
+When selected together, `nav teleoperation` routes manual commands through
+the navigation velocity selector. When adding the joystick to an already
+running Nav2 stack, use `./Open-PiRobot.sh create teleoperation --variant teleoperation=navigation`.
+The default direct profile is for use without Nav2.
+
 ## SLAM variants
 
-RTAB-Map remains the default SLAM variant. The generic variant syntax and all
-legacy selectors are equivalent:
+RTAB-Map is the default. Its shipped `reset_mapping` mode deletes
+`/data/rtabmap.db` on startup. Set `mode` to `mapping` in
+`modules/Ros2_slam_module/config/slam.yaml` before starting it to retain data.
 
 The Toolbox selector uses `slam_toolbox_bringup slam.launch.py`. After updating
 module launch sources, build `slam` and recreate the Toolbox container to load

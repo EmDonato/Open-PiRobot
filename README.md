@@ -1,420 +1,154 @@
-/de# Open-PiRobot
+# Open-PiRobot
 
-The default LiDAR is the RPLIDAR C1 on `/dev/ttyUSB0`. Set
-`modules.lidar.default_variant` in `config/robot.yaml` to `c1` or `ld06`.
-Build and start both affected services with
-`./Open-PiRobot.sh create lidar robot --rplidarc1`. After the first build,
-`./Open-PiRobot.sh start lidar robot --ld06` selects the LD06 driver
-and its mount transform for that invocation. Both drivers publish `/scan` in
-`laser_link`. The C1 mount is level with a yaw of 180° relative to `base_link`.
+**A differential-drive robot for exploring a room, estimating motion and building maps with ROS 2 Jazzy.**
 
-Open-PiRobot is a modular ROS 2 Jazzy stack for a Raspberry Pi 5 mobile
-robot. Hardware drivers, state estimation, SLAM, voice output, and robot
-description run in separate Docker containers and communicate through Cyclone
-DDS on the host network.
+A Raspberry Pi 5 runs the ROS nodes. An STM32 connects the wheels, encoders
+and IMU to the Pi. Start with a laser scan, add odometry and mapping, then
+choose joystick control or Nav2. Each component has its own container, so
+you can change a driver without rebuilding the rest of the robot.
 
-The central [`Open-PiRobot.sh`](Open-PiRobot.sh) command builds and manages the
-runtime. It can start either SLAM Toolbox with the LiDAR or RTAB-Map with the
-RealSense camera, and it prevents the selected SLAM container from starting
-when its required sensor is not detected.
+[Quick start](#quick-start) · [Motion model](#how-two-wheels-become-a-unicycle) · [Project map](#where-to-find-things) · [Command reference](docs/README.md)
 
-## Quickstart
+```mermaid
+flowchart LR
+    Input[Joystick or Nav2] -->|Velocity command| MCU[STM32 driver]
+    MCU -->|Accepted command| EKF[Sensor fusion]
+    MCU -->|Encoders and IMU| EKF
+    EKF -->|Local motion| SLAM[Mapping]
+    Laser[LiDAR] -->|2D scans| SLAM
+    Camera[RealSense] -->|RGB and depth| SLAM
+    SLAM --> Map[Map and robot pose]
+```
 
-### 1. Prepare the host
+Choose **one mapping backend**. SLAM Toolbox uses the LiDAR. RTAB-Map uses
+the RealSense camera. Both share the same local motion estimate.
 
-You need a 64-bit Linux host with:
+## Quick start
 
-- Git and a GitHub SSH key, because the submodule URLs use SSH;
-- Python 3.10 or newer and PyYAML (`python3` and `python3-yaml` on Ubuntu);
-- Docker Engine and Docker Compose v2;
-- `usbutils` (`lsusb`) for RealSense detection;
-- permission to access Docker and the connected USB, serial, input, and audio
-  devices.
+### 1. Download the project
 
-ROS 2 does not need to be installed on the host.
-
-Verify Docker:
+Use 64-bit Linux with Git, Python 3.10+, PyYAML, Docker Engine and Compose v2.
+ROS runs inside Docker. The submodules use SSH, so your GitHub key needs access
+to their repositories. On Debian or Ubuntu with Docker already installed, run
 
 ```bash
-sudo apt install python3 python3-yaml
+sudo apt install git python3 python3-yaml usbutils
 docker info
 docker compose version
-```
-
-### 2. Clone the complete project
-
-```bash
-git clone --branch main --recurse-submodules git@github.com:EmDonato/Open-PiRobot.git
+git clone --recurse-submodules git@github.com:EmDonato/Open-PiRobot.git
 cd Open-PiRobot
-git submodule update --init --recursive
+./Open-PiRobot.sh validate-config
+./Open-PiRobot.sh list
 ```
 
-If the repository was already cloned, update it together with every
-submodule:
+If you cloned without submodules, run `git submodule update --init --recursive`
+inside the checkout. The parent repository pins the versions that go together.
+
+### 2. Try a build without hardware
+
+Build the image containing the robot description and launch files. This
+step starts no services.
 
 ```bash
-git fetch origin
-git switch main
-git pull --ff-only --recurse-submodules=on-demand origin main
-git submodule sync --recursive
-git submodule update --init --recursive
+# Raspberry Pi 5
+./Open-PiRobot.sh build robot
+
+# On an x86-64 Linux PC, use this instead
+ROBOT_PLATFORM=linux/amd64 ./Open-PiRobot.sh build robot
 ```
 
-Save any local changes in the root and submodules before switching branches.
-The submodule update checks out the exact commits recorded by the root;
-do not use `--remote` to deploy this migration.
+### 3. Build your first 2D map
 
-### 3. Select the build platform
-
-Images default to Raspberry Pi 5 (`linux/arm64`). On an x86-64 development
-machine, prefix manager commands with:
-
-```bash
-export ROBOT_PLATFORM=linux/amd64
-```
-
-Do not set this override on the Raspberry Pi unless a different target is
-intentional.
-
-Build on the development PC without starting services or requiring hardware:
-
-```bash
-ROBOT_PLATFORM=linux/amd64 ./Open-PiRobot.sh build
-ROBOT_PLATFORM=linux/amd64 ./Open-PiRobot.sh build teleoperation
-```
-
-See [Jazzy migration evidence](docs/MIGRATION_HUMBLE_TO_JAZZY.md) for validation
-results and the remaining Raspberry Pi acceptance checks.
-
-### 4. Connect the required hardware
-
-The STM32 controller is mandatory and must appear as `/dev/ttyACM*`.
-
-Then choose one mapping stack:
-
-| Mapping mode | Required sensor | Host detection | Selector |
-| --- | --- | --- | --- |
-| SLAM Toolbox (2D) | RPLIDAR C1 or LD06 | `/dev/ttyUSB0` | `--slam_toolbox` |
-| RTAB-Map (RGB-D) | RealSense D435i | USB ID `8086:0b3a` | `--slam__rtab` |
-
-### 5. Check and start a minimal mapping stack
-
-For SLAM Toolbox:
+Connect the STM32 (`/dev/ttyACM*`) and the RPLIDAR C1 (`/dev/ttyUSB0`).
+Check device permissions and read the output of `check` for skipped components
+before starting. This example starts mapping without a joystick or navigation controller.
 
 ```bash
 ./Open-PiRobot.sh check stm32 lidar fusion robot slam --slam_toolbox
 ./Open-PiRobot.sh create stm32 lidar fusion robot slam --slam_toolbox
+./Open-PiRobot.sh status stm32 lidar fusion robot slam
 ```
 
-For RTAB-Map:
+**Using an LD06?** Append `--ld06` to the check and create commands.
+Selecting `lidar` and `robot` together keeps the driver and sensor mounting
+transform in sync. The default is `--rplidarc1`.
+
+### 4. Check the data and stop
+
+Open a ROS shell inside the running robot container.
 
 ```bash
-./Open-PiRobot.sh check stm32 realsense fusion robot slam --slam__rtab
-./Open-PiRobot.sh create stm32 realsense fusion robot slam --slam__rtab
+docker exec -it open-pi-robot bash
+source /opt/ros/jazzy/setup.bash
+ros2 topic echo /scan --once --field scan_time --qos-reliability best_effort
+ros2 topic echo /odom --once --field pose.pose
+ros2 topic echo /map --once --field info --qos-durability transient_local
+exit
 ```
 
-The first `create` builds the selected images and can take a long time,
-especially for RealSense. Later `start` commands reuse the existing
-containers; pass the same SLAM selector so the manager checks the correct
-sensor. `--slam_rtab` is accepted as an alias for `--slam__rtab`.
-
-> **RTAB-Map data warning:** the current
-> `modules/Ros2_slam_module/config/slam.yaml` defaults to `reset_mapping`.
-> Starting RTAB-Map in this mode deletes the existing `/data/rtabmap.db`.
-> Change the mode to `mapping` before relying on database persistence.
-
-### 6. Verify the runtime
+Look for a scan period in seconds, an odometry pose and a map with nonzero
+width and height. If a check hangs, press Ctrl+C and inspect the relevant
+driver logs. Back on the host, stop the example with
 
 ```bash
-./Open-PiRobot.sh status
-./Open-PiRobot.sh logs slam
+./Open-PiRobot.sh stop slam robot fusion lidar stm32
 ```
 
-Useful ROS checks from a ROS 2 shell on the same `ROS_DOMAIN_ID` include:
+Use `start` with the same targets and selectors next time. Use `create` after
+source changes to rebuild the affected images. See the [manager guide](docs/README.md)
+for changing backends, device checks and logs.
 
-```bash
-ros2 topic hz /scan                         # SLAM Toolbox input
-ros2 topic hz /odom                         # EKF output
-ros2 run tf2_ros tf2_echo odom base_link
-```
+## How two wheels become a unicycle
 
-For RTAB-Map, also verify the RGB, aligned-depth, and camera-info topic names
-published by the RealSense container. They must match the names configured in
-`modules/Ros2_slam_module/config/slam.yaml`.
+The robot has two driven wheels. The **unicycle model** describes their
+combined motion with just two numbers, forward speed **v** and turning rate
+**ω**. The robot can turn in place but cannot slide sideways on command.
 
-To manage every central target at once, run:
+| Left wheel | Right wheel | Motion |
+| ---: | ---: | --- |
+| 0.20 m/s | 0.20 m/s | Straight ahead at 0.20 m/s |
+| 0.10 m/s | 0.30 m/s | Left arc at 0.20 m/s and 1 rad/s |
+| −0.10 m/s | 0.10 m/s | Turn left in place at 1 rad/s |
 
-```bash
-./Open-PiRobot.sh --slam_toolbox
-# or
-./Open-PiRobot.sh --slam__rtab
-```
+With the wheels 0.20 m apart, their average speed gives **v**. The difference
+(right minus left) divided by 0.20 m gives **ω**. The same turn rate can
+produce a curve or a pivot, depending on forward speed.
 
-The manager skips unavailable optional hardware with a warning. A missing
-STM32 stops the operation with an error.
+Encoders measure wheel rotation, even when a wheel slips. The gyroscope
+measures how fast the chassis turns, but its zero can drift. An extended
+Kalman filter combines both with the command accepted by the STM32 driver.
+It publishes local motion on `/odom`. SLAM aligns that local trajectory
+with the map as the robot revisits familiar places.
 
-## System architecture
+[Follow a turn through the equations, filter and ROS topics →](docs/motion-and-fusion.md)
 
-Each runtime concern has its own image and Compose service. All containers use
-host networking and the same `ROS_DOMAIN_ID`, allowing ROS 2 discovery without
-maintaining a list of Docker port mappings.
+## Choose what to run
 
-| Manager target | Container | Responsibility | Runtime prerequisite |
-| --- | --- | --- | --- |
-| `stm32` | `open-pi-stm32-driver` | Motor-control bridge, IMU, wheel data, joint states, and control service | `/dev/ttyACM*`; mandatory |
-| `lidar` | `open-pi-lidar-driver` | C1 or LD06 `sensor_msgs/msg/LaserScan` publisher | `/dev/ttyUSB0` |
-| `realsense` | `open-pi-realsense-driver` | D435i RGB and aligned-depth publisher | USB `8086:0b3a` |
-| `fusion` | `open-pi-sensor-fusion` | EKF odometry and `odom -> base_link` TF | ROS inputs from STM32/control |
-| `slam` | `robot-slam` | SLAM Toolbox or RTAB-Map | LiDAR for Toolbox; RealSense for RTAB |
-| `voice` | `open-pi-voice-ia` | Piper text-to-speech | `/dev/snd` |
-| `robot` | `open-pi-robot` | Xacro expansion and `robot_state_publisher` | None |
-| `teleoperation` | `open-pi-joystick` | Joystick input and velocity commands | `/dev/input/js*` |
+| Goal | Components and choices |
+| --- | --- |
+| See laser scans | `lidar robot` with `--rplidarc1` or `--ld06` |
+| Estimate motion | `stm32 fusion robot` for odometry and robot transforms |
+| Map with a laser | Add `lidar slam --slam_toolbox` as in the quick start |
+| Map with RGB-D | Add `realsense slam --slam_rtab` with a RealSense D435i |
+| Drive with a joystick | Select `teleoperation` explicitly with the STM32 stack |
+| Navigate with manual override | Select `nav teleoperation` together with the laser mapping stack so the manager routes both through one velocity selector |
 
-Teleoperation is centrally manageable but intentionally excluded from the
-default group. Select it explicitly with `teleoperation`, `joystick`, or
-`open-pi-joystick`.
+> [!WARNING]
+> The default SLAM backend is RTAB-Map. Its shipped `reset_mapping` mode deletes
+> `/data/rtabmap.db` on startup. To keep an existing map, set `mode` to
+> `mapping` in `modules/Ros2_slam_module/config/slam.yaml` before starting it.
 
-The major runtime relationships are:
+## Where to find things
 
-```text
-STM32 ---- IMU + encoder velocity ----> sensor fusion ----> /odom + odom->base_link
-  ^                                              |
-  |                                              +----> SLAM Toolbox or RTAB-Map
-  +---------------- /cmd_vel --------------------+
+| If you want to… | Start here |
+| --- | --- |
+| Change hardware checks, defaults or variants | [Runtime registry](config/robot.yaml) · [Manager code](scripts/robot_manager/) |
+| Inspect the chassis or a sensor mount | [Editable CAD and meshes](robot_asset/) · [Xacro files](src/robot_descriptor/descriptor/) |
+| Trace a sensor reading | [Drivers](drivers/) · [Shared interfaces](interfaces/) |
+| Tune estimation or mapping | [Sensor fusion](modules/Ros2_sensor_fusion) · [SLAM](modules/Ros2_slam_module) |
+| Change motion control | [Nav2 profile](config/navigation.yaml) · [Joystick profile](config/teleoperation.yaml) · [Manual override](config/teleoperation_navigation.yaml) |
+| Explore speech or computer vision | [Voice](modules/Ros2_tts_voice) · [Hailo CV](modules/Ros2_hailo_cv) (outside the manager) |
 
-LiDAR ---------------- /scan ---------------------------> SLAM Toolbox
-RealSense -------- RGB + aligned depth + camera info ---> RTAB-Map
-robot_state_publisher -------- static robot TF ---------> all consumers
-```
-
-Only one SLAM backend must run at a time because both own the `map -> odom`
-transform.
-
-## SLAM modes
-
-The SLAM image contains both backends. The central manager exports the package,
-launch file, and configuration selected by the command-line option.
-
-| Property | SLAM Toolbox | RTAB-Map |
-| --- | --- | --- |
-| Selector | `--slam_toolbox` | `--slam__rtab` (default) |
-| Primary input | `/scan` | RGB, aligned depth, camera info, `/odom` |
-| Robot frame | `base_footprint` | `base_link` |
-| Map product | 2D occupancy map and pose graph | 2D/3D RGB-D map and database |
-| Configuration | `config/slam_toolbox_config.yaml` | `config/slam.yaml` |
-| Persistent data | Save/serialize explicitly under `/data` | `/data/rtabmap.db` |
-
-The manager checks physical host devices before default startup, `create`,
-`start`, and `restart`. Image-only `build` operations do not require connected
-hardware.
-
-## Repository layout
-
-```text
-Open-PiRobot/
-├── Open-PiRobot.sh                 Thin Python manager wrapper
-├── config/robot.yaml               Runtime component registry
-├── scripts/robot_manager/          Manager implementation
-├── compose.yaml                    Robot-description service
-├── docker/                         Main image and entrypoint
-├── interfaces/                     Shared ROS messages and services
-├── src/
-│   ├── open_pi_bringup/            Main launch package
-│   └── robot_descriptor/           Xacro, URDF assets, and simulation config
-├── drivers/
-│   ├── Ros2_stm32_driver/          STM32 serial bridge
-│   ├── Ros2_lidar_driver/          C1 and LD06 serial drivers
-│   └── Ros2_realsense_driver/      RealSense ROS wrapper
-├── modules/
-│   ├── Ros2_sensor_fusion/         Differential-drive EKF
-│   ├── Ros2_slam_module/           Toolbox and RTAB-Map bringup
-│   ├── Ros2_tts_voice/             Piper text-to-speech
-│   └── teleoperation/              Joystick and velocity control
-└── docs/
-    ├── README.md                   Manager reference
-    ├── ADR-001-containerized-modules.md
-    └── ADR-002-selectable-slam-backends.md
-```
-
-Drivers and modules are Git submodules. A leading `-` in
-`git submodule status --recursive` means that a submodule still needs to be
-initialized. A leading `+` means that its checkout differs from the commit
-recorded by the parent repository.
-
-## Container manager
-
-General syntax:
-
-```bash
-./Open-PiRobot.sh [--config PATH] [COMMAND] [TARGET ...] [VARIANT]
-```
-
-| Command | Aliases | Effect |
-| --- | --- | --- |
-| `build` | `--build` | Build images without checking hardware |
-| `create` | `-c`, `--create` | Build, create, and start selected containers |
-| `start` | `-s`, `--start` | Start containers that already exist |
-| `stop` | `-t`, `--stop` | Stop selected containers |
-| `restart` | `-r`, `--restart` | Recreate existing containers with the current image/configuration |
-| `remove` | `-x`, `--remove` | Stop and remove containers, preserving images and bind-mounted data |
-| `status` | `--status` | Show container state |
-| `check` | `--check` | Validate Docker, Compose, and hardware prerequisites |
-| `logs` | `--logs` | Follow the last 50 lines and new container output |
-| `list` | — | Show registered components, aliases, enablement, and default membership |
-| `validate-config` | — | Validate the registry and enabled Compose paths without Docker or hardware |
-
-Examples:
-
-```bash
-./Open-PiRobot.sh build fusion slam
-./Open-PiRobot.sh restart stm32 robot
-./Open-PiRobot.sh stop
-./Open-PiRobot.sh remove voice
-./Open-PiRobot.sh logs stm32 fusion slam
-./Open-PiRobot.sh build teleoperation
-./Open-PiRobot.sh --variant slam=toolbox create slam
-```
-
-When no target list is supplied, the command applies to the enabled default
-group. `all` selects that same group; teleoperation is not part of it.
-See [`docs/README.md`](docs/README.md) for aliases, error policy, exit statuses,
-and logging details.
-
-## Configuration
-
-The ordered runtime registry is [`config/robot.yaml`](config/robot.yaml).
-It declares Compose paths, services, containers, aliases, required/optional
-policy, hardware checks, default selection, and SLAM variants. Compose files
-remain authoritative for images, mounts, devices, and container parameters.
-Use `--config PATH` to test another registry; its Compose paths still resolve
-relative to this project root.
-
-All communicating containers must use the same DDS domain:
-
-```bash
-ROS_DOMAIN_ID=7 ./Open-PiRobot.sh create stm32 lidar fusion robot slam --slam_toolbox
-```
-
-Important environment variables:
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `ROS_DOMAIN_ID` | `0` | ROS 2 discovery domain shared by all containers |
-| `ROBOT_PLATFORM` | `linux/arm64` | Target platform for all eight images |
-| `HOST_UID` | `1000` | Container user ID for supported builds |
-| `HOST_GID` | `1000` | Container group ID for supported builds |
-| `INTERFACES_CONTEXT` | `../../interfaces` | Shared-interface context for the STM32 image |
-| `LIBREALSENSE_REF` | `v2.56.5` | librealsense source version |
-| `REALSENSE_ROS_REF` | `4.56.4` | RealSense ROS wrapper version |
-| `BUILD_JOBS` | `2` | Parallel jobs for the RealSense source build |
-
-Node parameters live in each component's `config/` directory. Most Compose
-services mount configuration read-only, so restart or recreate the affected
-container after changing parameters.
-
-## ROS interfaces and TF ownership
-
-Key project interfaces include:
-
-- STM32 publishes `/imu`, `/enc/twist_meas`, `/odom/solo`, `/joint_states`,
-  `/debug/imu`, and robot status; it subscribes to `/cmd_vel`.
-- Sensor fusion consumes IMU and encoder data, publishes `/odom`, and owns
-  `odom -> base_link`.
-- The robot description owns fixed transforms beneath `base_link`, including
-  the LiDAR, camera mount, chassis, and `base_footprint` relationships.
-- The selected SLAM backend owns `map -> odom`.
-- `robot_interfaces` defines `WheelSpeeds`, `ImuEuler`, and
-  `ControlCommand`.
-
-`/odom/solo` is encoder-only diagnostic odometry and does not publish TF. It
-must not replace the fused odometry when SLAM is active.
-
-## Logs and troubleshooting
-
-Manager output remains visible and is also appended to:
-
-```text
-script_logs/debug_info.txt
-script_logs/warnings_errors.txt
-```
-
-Start with:
-
-```bash
-./Open-PiRobot.sh check <target>
-./Open-PiRobot.sh status <target>
-./Open-PiRobot.sh logs <target>
-```
-
-Common checks:
-
-```bash
-ls -l /dev/ttyACM*                    # STM32
-ls -l /dev/ttyUSB0                    # LiDAR
-lsusb | grep -i 8086:0b3a             # RealSense D435i
-docker compose version
-docker info
-```
-
-If a container starts but ROS data is not visible, confirm that every process
-uses the same `ROS_DOMAIN_ID`, the host firewall permits DDS traffic, and the
-machines' clocks are synchronized. For SLAM failures, verify topic names,
-message rates, and the complete TF chain before tuning mapping parameters.
-
-## Documentation
-
-- [`docs/README.md`](docs/README.md): complete container-manager reference.
-- [`docs/ADR-001-containerized-modules.md`](docs/ADR-001-containerized-modules.md):
-  container-per-module deployment, host networking, and DDS choice.
-- [`docs/ADR-002-selectable-slam-backends.md`](docs/ADR-002-selectable-slam-backends.md):
-  selectable SLAM backends and hardware-gated activation.
-- Each driver and module has its own README with package-specific parameters,
-  topics, and validation steps.
-
-## Project status
-
-The repository is under active development. Hardware checks establish device
-presence, not sensor health, calibration, topic compatibility, or mapping
-quality. Validate the full ROS graph and TF tree on the physical robot before
-autonomous operation. Package metadata and licensing declarations also require
-a final review before distribution.
-
-## Navigation and physical command routing
-
-The main branch now integrates Jazzy with the latest module main branches.
-Nav2 is opt-in, as is teleoperation. The mapping default group starts neither.
-Build all components, including the optional modules, without hardware:
-
-    ROBOT_PLATFORM=linux/amd64 ./Open-PiRobot.sh build all nav teleoperation
-
-For direct joystick control, select teleoperation without nav. The root's
-config/teleoperation.yaml routes the physical stamped output to /cmd_vel and
-enables the arm/reset button service handler.
-
-When nav and teleoperation are selected together, the manager chooses the
-navigation teleoperation variant. It routes manual commands to
-/cmd_vel/joystick_stamped; the existing Nav2 velocity_mux owns /cmd_vel as
-TwistStamped. Nav2 retains Twist internally, and STM32 publishes accepted Twist
-on /cmd_vel/accepted for the EKF. A direct variant with nav is rejected.
-
-    ./Open-PiRobot.sh create stm32 lidar fusion robot slam nav teleoperation --slam_toolbox
-
-If Nav2 is already running and only teleoperation is recreated, select its
-matching variant explicitly:
-
-    ./Open-PiRobot.sh create teleoperation --variant teleoperation=navigation
-
-Root hardware configuration lives in config/navigation.yaml and the two
-teleoperation YAMLs; the shared modules keep independent defaults. The graph,
-command arbitration and Nav2 plugin tests use synthetic inputs on isolated
-networks. Native ARM64 and physical-robot acceptance remain separate checks.
-
-## Shared robot model
-
-The robot_descriptor Xacro files and robot_asset directory now match the
-Open-PiRobot-playground model: OBJ/MTL chassis, wheels, LD06 and RealSense assets,
-with the same visual origins, scale and joint geometry. Docker copies only the
-runtime meshes; CMake installs them under share/robot_descriptor/meshes so the
-package URIs resolve on the real robot. CAD and STL source files stay in
-robot_asset for editing. The real bringup retains use_sim_camera=false and
-use_sim_time=false. STM32 still owns its physical imu_link mounting TF.
+For the reasoning behind the design, see the [system architecture](docs/architecture.md),
+[container boundaries](docs/ADR-001-containerized-modules.md) and
+[choice of mapping backends](docs/ADR-002-selectable-slam-backends.md).

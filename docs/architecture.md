@@ -7,7 +7,7 @@ robot. It connects the STM32 controller and sensors to state estimation,
 mapping, teleoperation, and voice output. The existing implementation is the
 foundation of the project; development extends it incrementally.
 
-The migration branch targets ROS 2 Jazzy on Ubuntu Noble 24.04. See the
+The containers use ROS 2 Jazzy on Ubuntu Noble 24.04. See the
 [migration report](MIGRATION_HUMBLE_TO_JAZZY.md) for development-PC validation
 and the outstanding Raspberry Pi hardware acceptance checks.
 The intended deployment platform is ARM64, with AMD64 development builds where
@@ -29,7 +29,7 @@ and image so changes can be built and tested independently.
 | `docker/`, `compose.yaml` | Main robot-description image and service |
 | `interfaces/` | Shared custom ROS messages and services |
 | `drivers/Ros2_stm32_driver/` | Serial bridge to STM32, control, IMU, encoder and joint data |
-| `drivers/Ros2_lidar_driver/` | LD06 LiDAR and laser scan publication |
+| `drivers/Ros2_lidar_driver/` | RPLIDAR C1 or LD06 scans on /scan |
 | `drivers/Ros2_realsense_driver/` | RealSense RGB, aligned depth, and camera information |
 | `modules/Ros2_sensor_fusion/` | EKF state estimation and fused odometry |
 | `modules/Ros2_slam_module/` | Selectable SLAM Toolbox or RTAB-Map mapping |
@@ -44,13 +44,15 @@ Changing files in a submodule and updating its parent gitlink are distinct steps
 
 ## Data flow
 
+See [Motion and sensor fusion](motion-and-fusion.md) for a worked turn and the EKF equations.
+
 ```mermaid
 flowchart LR
     Joy[Joystick / teleoperation] -->|/cmd_vel| STM[STM32 driver]
     STM <-->|Serial protocol| MCU[STM32 controller]
     STM -->|IMU, encoder data, accepted commands| EKF[Sensor fusion]
     EKF -->|/odom| SLAM[Selected SLAM backend]
-    Lidar[LD06 driver] -->|/scan| Toolbox[SLAM Toolbox]
+    Lidar[C1 or LD06 driver] -->|/scan| Toolbox[SLAM Toolbox]
     Camera[RealSense driver] -->|RGB, aligned depth, camera info| RTAB[RTAB-Map]
     Toolbox -.->|alternative| SLAM
     RTAB -.->|alternative| SLAM
@@ -101,8 +103,7 @@ Only one SLAM backend runs at a time:
 | RTAB-Map | RGB, aligned depth, camera info, `/odom` | `--slam__rtab` (`--slam_rtab` alias) |
 
 The central manager supports `stm32`, `lidar`, `realsense`, `fusion`, `slam`,
-`voice`, `robot`, and `teleoperation`. Teleoperation is registered last and is
-excluded from the default group, so it must be selected explicitly.
+`voice`, `robot`, `teleoperation` and `nav`. The last two require explicit selection.
 The manager checks the STM32 and the sensors required by the chosen mapping
 backend before relevant startup operations. Image-only builds do not require
 connected hardware.
