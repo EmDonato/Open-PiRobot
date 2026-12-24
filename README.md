@@ -149,6 +149,21 @@ with the map as the robot revisits familiar places.
 > `/data/rtabmap.db` on startup. To keep an existing map, set `mode` to
 > `mapping` in `modules/Ros2_slam_module/config/slam.yaml` and recreate the service with `create` so the image includes that change.
 
+## Monitor ROS 2 topic rates
+
+Each Compose service preloads [ROS 2 Pulse](https://github.com/TanayK07/ros2_pulse)
+and writes its own log under `/tmp/pulse` on the Pi. Before starting the
+containers, prepare the directory and install the viewer with pipx:
+
+```bash
+mkdir -p -m 1777 /tmp/pulse
+pipx install ros2-pulse-top
+```
+
+Recreate the directory if the host clears `/tmp` on reboot. Rebuild and
+recreate existing containers to apply the new settings. While the robot
+is running, view all services together with `pulse-top '/tmp/pulse/*.log'`.
+
 ## Where to find things
 
 | If you want to… | Start here |

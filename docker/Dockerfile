@@ -17,6 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     cmake \
     python3-colcon-common-extensions \
     ros-jazzy-rmw-cyclonedds-cpp \
+    ros-jazzy-ros2-pulse \
     ros-jazzy-robot-state-publisher \
     ros-jazzy-joint-state-publisher \
     ros-jazzy-tf2-tools \

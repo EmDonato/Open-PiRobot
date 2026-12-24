@@ -12,9 +12,12 @@ services:
     privileged: true
 
     volumes:
+      - /tmp/pulse:/pulse
       - ./:/open_pi_robot
 
     environment:
+      LD_PRELOAD: libros2_pulse.so
+      ROS_TOPIC_STATS_OUTPUT_FILE: /pulse/robot.log
       LIDAR_MODEL: ${LIDAR_MODEL:-c1}
       RMW_IMPLEMENTATION: rmw_cyclonedds_cpp
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
