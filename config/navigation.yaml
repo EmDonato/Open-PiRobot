@@ -44,8 +44,8 @@ controller_server:
 
     goal_checker:
       plugin: "nav2_controller::SimpleGoalChecker"
-      xy_goal_tolerance: 0.05
-      yaw_goal_tolerance: 0.11
+      xy_goal_tolerance: 0.10
+      yaw_goal_tolerance: 0.261799  # 15 degrees
       stateful: true
 
     # DWB samples forward and angular velocity trajectories for a differential drive.
